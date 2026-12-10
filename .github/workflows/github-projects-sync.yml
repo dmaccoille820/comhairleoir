@@ -1,0 +1,34 @@
+name: Sync Councillor Workload & Campaigns to GitHub Projects
+
+on:
+  schedule:
+    # Run hourly to reconcile any deferred threshold streets or new casework items
+    - cron: "0 * * * *"
+  workflow_dispatch:
+
+jobs:
+  reconcile-github-projects:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Trigger reconciliation endpoint
+        env:
+          APP_SYNC_URL: ${{ secrets.APP_SYNC_URL }}
+          GITHUB_SYNC_SECRET: ${{ secrets.GITHUB_SYNC_SECRET }}
+        run: |
+          if [ -z "$APP_SYNC_URL" ] || [ -z "$GITHUB_SYNC_SECRET" ]; then
+            echo "APP_SYNC_URL or GITHUB_SYNC_SECRET is not set yet. Skipping remote sync."
+            exit 0
+          fi
+
+          response_code=$(curl -sS -o response.json -w "%{http_code}" \
+            -X POST "$APP_SYNC_URL/api/github/sync" \
+            -H "Authorization: Bearer $GITHUB_SYNC_SECRET" \
+            -H "Content-Type: application/json")
+
+          cat response.json
+          echo ""
+
+          if [ "$response_code" -lt 200 ] || [ "$response_code" -ge 300 ]; then
+            echo "Sync failed with HTTP $response_code"
+            exit 1
+          fi
