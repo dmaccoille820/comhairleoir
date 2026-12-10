@@ -1,0 +1,215 @@
+// Prisma schema designed for Local-first SQLite development and Neon PostgreSQL production.
+// Note: Enum-like fields use String instead of Prisma `enum` blocks so the exact same
+// models remain compatible with both SQLite and PostgreSQL. Domain validation is enforced via Zod.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  // Local development: "sqlite" (connection URL configured in prisma.config.ts / .env)
+  // Production (Neon): switch provider to "postgresql" and set Neon DATABASE_URL in .env
+  provider = "sqlite"
+}
+
+// ============================================================================
+// 1. MODULAR CAMPAIGNS (Feachtais Phobail)
+// ============================================================================
+
+model Campaign {
+  id           String   @id @default(cuid())
+  slug         String   @unique // e.g., "sraidainm"
+  title        String   // English or primary title
+  titleGa      String   // Irish title, e.g., "Feachtas Sráidainm"
+  description  String
+  type         String   // "STREET_SIGNAGE" | "PETITION" | "CONSULTATION"
+  status       String   @default("ACTIVE") // "DRAFT" | "ACTIVE" | "PAUSED" | "ARCHIVED"
+  threshold    Int      @default(10) // Number of supporters required before auto-creating a GitHub issue
+  githubLabel  String   @default("feachtas")
+  configJson   String?  // Optional JSON string for campaign-specific settings (e.g., map center, council name)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  streets      Street[]
+
+  @@index([status])
+  @@index([type])
+}
+
+model Street {
+  id                  String    @id @default(cuid())
+  campaignId          String
+  campaign            Campaign  @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+
+  nameEn              String    // Official English street name
+  nameGa              String?   // Proposed or existing Irish street name
+  deaWard             String    // District Electoral Area / Ward (e.g., "Botanic", "Black Mountain")
+  councilArea         String    // e.g., "Belfast City Council", "Derry City and Strabane"
+  postcodePrefix      String?   // Non-identifying prefix only, e.g., "BT12"
+
+  latitude            Float
+  longitude           Float
+  geometryJson        String?   // Optional GeoJSON LineString for highlighting the street on Leaflet
+
+  supportCount        Int       @default(0)
+  thresholdReachedAt  DateTime?
+
+  // GitHub Projects v2 linkage (populated once threshold is met)
+  githubIssueNumber   Int?
+  githubIssueUrl      String?
+  githubProjectItemId String?
+
+  createdAt           DateTime  @default(now())
+  updatedAt           DateTime  @updatedAt
+
+  supports            StreetSupport[]
+
+  @@unique([campaignId, nameEn, deaWard])
+  @@index([campaignId, supportCount])
+  @@index([githubIssueNumber])
+}
+
+// ============================================================================
+// 2. GDPR-ISOLATED CONSTITUENT DATA (Sonraí Pearsanta Toghthóirí)
+// Never expose this table via public APIs or send its fields to GitHub.
+// ============================================================================
+
+model Constituent {
+  id             String    @id @default(cuid())
+  fullName       String
+  email          String    @unique
+  phone          String?
+  addressLine    String?   // Kept strictly private for electoral/council verification
+  postcode       String?   // Kept strictly private
+  deaWard        String?
+
+  // GDPR compliance & data lifecycle fields
+  gdprConsent    Boolean   @default(false)
+  consentGivenAt DateTime?
+  consentVersion String    @default("v1.0")
+  retentionUntil DateTime? // Scheduled review/anonymization date under UK GDPR
+  anonymizedAt   DateTime?
+
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  streetSupports StreetSupport[]
+  caseworks      Casework[]
+
+  @@index([anonymizedAt])
+}
+
+model StreetSupport {
+  id            String      @id @default(cuid())
+  streetId      String
+  street        Street      @relation(fields: [streetId], references: [id], onDelete: Cascade)
+  constituentId String
+  constituent   Constituent @relation(fields: [constituentId], references: [id], onDelete: Cascade)
+
+  proposedNameGa String?    // Resident's suggested Irish street name if different
+  signageType    String     @default("DUAL_LANGUAGE") // "DUAL_LANGUAGE" | "IRISH_ONLY"
+  privateNote    String?    // Stored locally only; never synced to GitHub
+  verified       Boolean    @default(false)
+
+  createdAt     DateTime    @default(now())
+
+  // Prevents duplicate support entries by the same resident for the same street
+  @@unique([streetId, constituentId])
+  @@index([streetId])
+}
+
+// ============================================================================
+// 3. COUNCILLOR WORKLOAD (Ualach Oibre an Chomhairleora)
+// ============================================================================
+
+model Casework {
+  id                  String      @id @default(cuid())
+  referenceCode       String      @unique // Anonymized public/GitHub reference, e.g., "CASE-2026-0001"
+  title               String      // Non-PII issue title, e.g., "Streetlighting outage - BT12 area"
+  publicSummary       String      // Sanitized summary safe for GitHub Issues (NO names, emails, or house numbers)
+  privateNotes        String?     // Strictly confidential councillor notes (NEVER sent to GitHub)
+
+  category            String      // "HOUSING" | "ROADS" | "PLANNING" | "WASTE" | "COMMUNITY" | "OTHER"
+  deaWard             String
+  status              String      @default("NEW") // "NEW" | "IN_PROGRESS" | "AWAITING_COUNCIL" | "RESOLVED" | "CLOSED"
+  priority            String      @default("MEDIUM") // "LOW" | "MEDIUM" | "HIGH" | "URGENT"
+  dueDate             DateTime?
+
+  constituentId       String
+  constituent         Constituent @relation(fields: [constituentId], references: [id], onDelete: Restrict)
+
+  // GitHub Projects v2 linkage
+  githubIssueNumber   Int?
+  githubIssueUrl      String?
+  githubProjectItemId String?
+
+  createdAt           DateTime    @default(now())
+  updatedAt           DateTime    @updatedAt
+
+  @@index([status, priority])
+  @@index([deaWard])
+  @@index([githubIssueNumber])
+}
+
+model CommitteeMeeting {
+  id                  String   @id @default(cuid())
+  committeeName       String   // e.g., "People and Communities Committee"
+  councilArea         String
+  meetingDate         DateTime
+  location            String?
+  agendaSummary       String
+  actionItems         String?
+
+  status              String   @default("UPCOMING") // "UPCOMING" | "IN_PROGRESS" | "COMPLETED"
+  priority            String   @default("MEDIUM") // "LOW" | "MEDIUM" | "HIGH"
+
+  githubIssueNumber   Int?
+  githubIssueUrl      String?
+  githubProjectItemId String?
+
+  createdAt           DateTime @default(now())
+  updatedAt           DateTime @updatedAt
+
+  @@index([meetingDate])
+  @@index([status])
+}
+
+model PartyWork {
+  id                  String    @id @default(cuid())
+  title               String
+  category            String    // "CANVASSING" | "MOTION" | "PRESS" | "BRANCH_MEETING" | "POLICY"
+  summary             String
+  dueDate             DateTime?
+
+  status              String    @default("TODO") // "TODO" | "IN_PROGRESS" | "DONE"
+  priority            String    @default("MEDIUM") // "LOW" | "MEDIUM" | "HIGH"
+
+  githubIssueNumber   Int?
+  githubIssueUrl      String?
+  githubProjectItemId String?
+
+  createdAt           DateTime  @default(now())
+  updatedAt           DateTime  @updatedAt
+
+  @@index([status])
+  @@index([category])
+}
+
+// ============================================================================
+// 4. GITHUB SYNC AUDIT LOG (Idempotency & Error Recovery)
+// ============================================================================
+
+model GitHubSyncLog {
+  id                  String   @id @default(cuid())
+  entityType          String   // "STREET" | "CASEWORK" | "COMMITTEE" | "PARTY"
+  entityId            String
+  action              String   // "CREATE_ISSUE" | "ADD_TO_PROJECT" | "UPDATE_FIELDS"
+  status              String   // "SUCCESS" | "FAILED"
+  githubIssueNumber   Int?
+  githubProjectItemId String?
+  errorMessage        String?
+  createdAt           DateTime @default(now())
+
+  @@index([entityType, entityId])
+  @@index([status])
+}
