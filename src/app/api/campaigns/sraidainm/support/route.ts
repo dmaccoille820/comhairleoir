@@ -14,10 +14,12 @@ export async function POST(request: Request) {
     const parsed = sraidainmSupportSchema.safeParse(rawBody);
 
     if (!parsed.success) {
+      const fieldErrors = parsed.error.flatten().fieldErrors;
+      console.warn("[POST /api/campaigns/sraidainm/support] Validation failed:", fieldErrors);
       return NextResponse.json(
         {
           error: "Bailíochtú teipthe ar na sonraí.",
-          issues: parsed.error.flatten().fieldErrors,
+          issues: fieldErrors,
         },
         { status: 400 }
       );

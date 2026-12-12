@@ -50,3 +50,5 @@ prisma/*.db-shm
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+studio-out.txt
+studio-err.txt

@@ -1,3 +1,4 @@
+// use prisma-8
 // Prisma schema designed for Local-first SQLite development and Neon PostgreSQL production.
 // Note: Enum-like fields use String instead of Prisma `enum` blocks so the exact same
 // models remain compatible with both SQLite and PostgreSQL. Domain validation is enforced via Zod.

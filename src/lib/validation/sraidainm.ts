@@ -12,14 +12,14 @@ export type ProjectPriority = (typeof PROJECT_PRIORITIES)[number];
 export const sraidainmSupportSchema = z
   .object({
     // Either select an existing street by ID OR supply details for a new street pin
-    streetId: z.string().cuid().optional(),
-    nameEn: z.string().trim().min(2, "Cuir isteach ainm na sráide i mBéarla").max(120).optional(),
-    nameGa: z.string().trim().max(120).optional(),
-    deaWard: z.string().trim().min(2, "Cuir isteach an Toghlimistéar / Barda").max(80).optional(),
+    streetId: z.string().min(1).optional(),
+    nameEn: z.string().trim().min(2, "Cuir isteach ainm na sráide i mBéarla (2+ litir)").max(120).optional(),
+    nameGa: z.string().trim().max(120).optional().or(z.literal("")),
+    deaWard: z.string().trim().min(2, "Cuir isteach an Toghlimistéar / Barda (2+ litir)").max(80).optional(),
     councilArea: z
       .string()
       .trim()
-      .min(2)
+      .min(2, "Cuir isteach ainm na comhairle")
       .max(100)
       .default("Comhairle Cathrach Bhéal Feirste"),
     postcodePrefix: z
@@ -28,18 +28,18 @@ export const sraidainmSupportSchema = z
       .regex(/^[A-Z]{1,2}\d[A-Z\d]?$/i, "Réimír phoist neamhbhailí (m.sh. BT12)")
       .optional()
       .or(z.literal("")),
-    latitude: z.number().min(53.9).max(55.4).optional(), // Northern Ireland bounds
-    longitude: z.number().min(-8.2).max(-5.3).optional(),
+    latitude: z.number().min(-90, "Domhanleithead neamhbhailí").max(90, "Domhanleithead neamhbhailí").optional(),
+    longitude: z.number().min(-180, "Domhanfhad neamhbhailí").max(180, "Domhanfhad neamhbhailí").optional(),
 
     // Resident / Constituent details (strictly private under UK GDPR)
-    fullName: z.string().trim().min(2, "Tá d'ainm ag teastáil").max(120),
+    fullName: z.string().trim().min(2, "Tá d'ainm ag teastáil (2+ litir)").max(120),
     email: z.string().trim().email("Seoladh ríomhphoist neamhbhailí").toLowerCase(),
     phone: z.string().trim().max(30).optional().or(z.literal("")),
-    addressLine: z.string().trim().min(3, "Cuir isteach do sheoladh").max(200),
+    addressLine: z.string().trim().min(2, "Cuir isteach do sheoladh").max(200),
     postcode: z
       .string()
       .trim()
-      .min(4, "Cuir isteach do chód poist")
+      .min(3, "Cuir isteach do chód poist (3+ carachtar)")
       .max(12)
       .transform((v) => v.toUpperCase()),
 

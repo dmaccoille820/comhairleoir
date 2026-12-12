@@ -95,6 +95,7 @@ export default function SraidainmForm({
       const data = (await res.json()) as {
         message?: string;
         error?: string;
+        issues?: Record<string, string[] | undefined>;
         street?: {
           nameEn: string;
           supportCount: number;
@@ -105,7 +106,18 @@ export default function SraidainmForm({
       };
 
       if (!res.ok) {
-        setErrorMsg(data.error ?? "Theip ar an aighneacht. Seiceáil na réimsí.");
+        const issueDetails = data.issues
+          ? Object.entries(data.issues)
+              .flatMap(([field, msgs]) =>
+                (msgs ?? []).map((m) => `${field}: ${m}`)
+              )
+              .join(" • ")
+          : "";
+        setErrorMsg(
+          issueDetails
+            ? `${data.error ?? "Bailíochtú teipthe"} (${issueDetails})`
+            : (data.error ?? "Theip ar an aighneacht. Seiceáil na réimsí.")
+        );
         return;
       }
 
