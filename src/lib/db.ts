@@ -1,32 +1,42 @@
-import { PrismaBetterSqlite3 } from "@prisma/adapter-better-sqlite3";
-import { PrismaPg } from "@prisma/adapter-pg";
-import { PrismaClient } from "@prisma/client";
+import { PrismaClient } from '@prisma/client';
+import { PrismaPg } from '@prisma/adapter-pg';
+import { Pool } from 'pg';
 
-function createPrismaClient(): PrismaClient {
-  const databaseUrl = process.env.DATABASE_URL ?? "file:./dev.db";
-  const logLevels: Array<"error" | "warn"> =
-    process.env.NODE_ENV === "development" ? ["error", "warn"] : ["error"];
+const connectionString = process.env.DATABASE_URL;
 
-  if (
-    databaseUrl.startsWith("postgresql://") ||
-    databaseUrl.startsWith("postgres://")
-  ) {
-    const adapter = new PrismaPg({ connectionString: databaseUrl });
-    return new PrismaClient({ adapter, log: logLevels });
-  }
-
-  const adapter = new PrismaBetterSqlite3({ url: databaseUrl });
-  return new PrismaClient({ adapter, log: logLevels });
+if (!connectionString) {
+  throw new Error('DATABASE_URL environment variable is missing.');
 }
 
-// Reuse a single PrismaClient instance across hot reloads in Next.js development
-// to prevent exhausting database connections.
 const globalForPrisma = globalThis as unknown as {
   prisma: PrismaClient | undefined;
+  pgPool: Pool | undefined;
 };
 
-export const prisma = globalForPrisma.prisma ?? createPrismaClient();
+// Reuse the pg Pool across Next.js hot-reloads in development
+const pool =
+  globalForPrisma.pgPool ??
+  new Pool({
+    connectionString,
+    max: 10, // Keeps serverless connection count well within Neon limits
+    idleTimeoutMillis: 30000,
+  });
 
-if (process.env.NODE_ENV !== "production") {
-  globalForPrisma.prisma = prisma;
+if (process.env.NODE_ENV !== 'production') {
+  globalForPrisma.pgPool = pool;
 }
+
+const adapter = new PrismaPg(pool);
+
+export const db =
+  globalForPrisma.prisma ??
+  new PrismaClient({
+    adapter,
+    log: process.env.NODE_ENV === 'development' ? ['error', 'warn'] : ['error'],
+  });
+
+if (process.env.NODE_ENV !== 'production') {
+  globalForPrisma.prisma = db;
+}
+
+export default db;

@@ -20,7 +20,7 @@ export async function syncStreetThresholdToGitHub(streetId: string) {
     return { skipped: true, reason: "already_synced", issueNumber: street.githubIssueNumber };
   }
 
-  if (street.supportCount < street.campaign.threshold) {
+  if (street.verifiedCount < street.campaign.threshold) {
     return { skipped: true, reason: "below_threshold" };
   }
 
@@ -43,7 +43,7 @@ export async function syncStreetThresholdToGitHub(streetId: string) {
     `- **Toghlimistéar (DEA/Ward):** ${street.deaWard}`,
     `- **Comhairle:** ${street.councilArea}`,
     street.postcodePrefix ? `- **Réimír Phoist:** ${street.postcodePrefix}` : null,
-    `- **Líon Tacaíochtaí Fíoraithe:** ${street.supportCount} / ${street.campaign.threshold}`,
+    `- **Líon Tacaíochtaí Fíoraithe:** ${street.verifiedCount} / ${street.campaign.threshold}`,
     `- **Suíomh ar an Léarscáil:** [OpenStreetMap](${osmUrl})`,
     "",
     "### Na Chéad Chéimeanna Eile",
@@ -199,7 +199,7 @@ export async function reconcilePendingGitHubItems() {
   });
 
   const pendingStreets = activeCampaigns.flatMap((campaign) =>
-    campaign.streets.filter((street) => street.supportCount >= campaign.threshold)
+    campaign.streets.filter((street) => street.verifiedCount >= campaign.threshold)
   );
 
   const pendingCaseworks = await prisma.casework.findMany({

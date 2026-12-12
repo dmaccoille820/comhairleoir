@@ -58,9 +58,9 @@ export const sraidainmSupportSchema = z
       if (data.streetId) return true;
       return Boolean(
         data.nameEn &&
-          data.deaWard &&
-          typeof data.latitude === "number" &&
-          typeof data.longitude === "number"
+        data.deaWards &&
+        typeof data.latitude === "number" &&
+        typeof data.longitude === "number"
       );
     },
     {

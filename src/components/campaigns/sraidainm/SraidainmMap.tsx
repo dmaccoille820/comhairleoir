@@ -4,20 +4,29 @@ import { useEffect, useRef } from "react";
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
 
+
+
+
 export interface PublicStreet {
   id: string;
   nameEn: string;
   nameGa: string | null;
-  deaWard: string;
+  etymologyNote: string | null;
+  deaWards: string;
   councilArea: string;
   postcodePrefix: string | null;
   latitude: number;
   longitude: number;
-  supportCount: number;
+  registeredVoters: number;
+  rawSupportCount: number;
+  verifiedCount: number;
+  requiredSignatures: number;
+  hasRegisterData: boolean;
   thresholdReachedAt: string | null;
   githubIssueNumber: number | null;
   githubIssueUrl: string | null;
 }
+
 
 interface SraidainmMapProps {
   streets: PublicStreet[];
@@ -88,8 +97,9 @@ export default function SraidainmMap({
 
     for (const street of streets) {
       const isSelected = street.id === selectedStreetId;
-      const reached = street.supportCount >= threshold;
-      const halfway = street.supportCount >= Math.ceil(threshold / 2);
+      const target = street.requiredSignatures;
+      const reached = street.verifiedCount >= target;
+      const halfway = street.verifiedCount >= Math.ceil(target / 2);
 
       const color = reached ? "#059669" : halfway ? "#d97706" : "#2563eb";
 
@@ -106,7 +116,7 @@ export default function SraidainmMap({
         : street.nameEn;
 
       marker.bindTooltip(
-        `<strong>${title}</strong><br/>${street.deaWard} — ${street.supportCount}/${threshold} tacaíocht`,
+        `<strong>${title}</strong><br/>${street.deaWard} — ${street.verifiedCount}/${threshold} tacaíocht`,
         { direction: "top" }
       );
 
@@ -147,7 +157,7 @@ export default function SraidainmMap({
         </span>
         <span className="inline-flex items-center gap-1.5">
           <span className="h-2.5 w-2.5 rounded-full bg-emerald-600" />
-          Tairseach sroichte (GitHub)
+          Tairseach sroichte
         </span>
         <span className="inline-flex items-center gap-1.5">
           <span className="h-2.5 w-2.5 rounded-full bg-purple-600" />

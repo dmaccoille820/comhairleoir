@@ -57,34 +57,34 @@ export default function SraidainmForm({
     try {
       const payload = selectedStreet
         ? {
-            streetId: selectedStreet.id,
-            proposedNameGa,
-            signageType,
-            fullName,
-            email,
-            phone,
-            addressLine,
-            postcode,
-            privateNote,
-            gdprConsent,
-          }
+          streetId: selectedStreet.id,
+          proposedNameGa,
+          signageType,
+          fullName,
+          email,
+          phone,
+          addressLine,
+          postcode,
+          privateNote,
+          gdprConsent,
+        }
         : {
-            nameEn,
-            nameGa,
-            deaWard,
-            councilArea,
-            latitude: draftPin?.lat,
-            longitude: draftPin?.lng,
-            proposedNameGa: proposedNameGa || nameGa,
-            signageType,
-            fullName,
-            email,
-            phone,
-            addressLine,
-            postcode,
-            privateNote,
-            gdprConsent,
-          };
+          nameEn,
+          nameGa,
+          deaWard,
+          councilArea,
+          latitude: draftPin?.lat,
+          longitude: draftPin?.lng,
+          proposedNameGa: proposedNameGa || nameGa,
+          signageType,
+          fullName,
+          email,
+          phone,
+          addressLine,
+          postcode,
+          privateNote,
+          gdprConsent,
+        };
 
       const res = await fetch("/api/campaigns/sraidainm/support", {
         method: "POST",
@@ -98,7 +98,7 @@ export default function SraidainmForm({
         issues?: Record<string, string[] | undefined>;
         street?: {
           nameEn: string;
-          supportCount: number;
+          verifiedCount: number;
           threshold: number;
           thresholdReached: boolean;
           githubSynced: boolean;
@@ -108,10 +108,10 @@ export default function SraidainmForm({
       if (!res.ok) {
         const issueDetails = data.issues
           ? Object.entries(data.issues)
-              .flatMap(([field, msgs]) =>
-                (msgs ?? []).map((m) => `${field}: ${m}`)
-              )
-              .join(" • ")
+            .flatMap(([field, msgs]) =>
+              (msgs ?? []).map((m) => `${field}: ${m}`)
+            )
+            .join(" • ")
           : "";
         setErrorMsg(
           issueDetails
@@ -124,7 +124,7 @@ export default function SraidainmForm({
       const syncedNote = data.street?.githubSynced
         ? " Tá an tairseach sroichte agus tá cás oibre cruthaithe go huathoibríoch ar bhord an chomhairleora!"
         : data.street
-          ? ` (${data.street.supportCount}/${data.street.threshold} tacaíocht ar ${data.street.nameEn})`
+          ? ` (${data.street.verifiedCount}/${data.street.threshold} tacaíocht ar ${data.street.nameEn})`
           : "";
 
       setSuccessMsg(`${data.message ?? "Cláraithe!"}${syncedNote}`);
@@ -176,9 +176,11 @@ export default function SraidainmForm({
           <div className="font-semibold">
             {selectedStreet.nameEn}
             {selectedStreet.nameGa ? ` / ${selectedStreet.nameGa}` : ""}
+            {selectedStreet.requiredSignatures}
+            {selectedStreet.etymologyNote}
           </div>
           <div className="text-xs text-emerald-800">
-            {selectedStreet.deaWard} &bull; {selectedStreet.supportCount}/{threshold}{" "}
+            {selectedStreet.deaWard} &bull; {selectedStreet.verifiedCount}/{threshold}{" "}
             tacaíocht go dtí seo
           </div>
         </div>

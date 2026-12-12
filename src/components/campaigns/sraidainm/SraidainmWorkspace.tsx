@@ -131,7 +131,7 @@ export default function SraidainmWorkspace() {
                 {streets.map((street) => {
                   const pct = Math.min(
                     100,
-                    Math.round((street.supportCount / threshold) * 100)
+                    Math.round((street.verifiedCount / street.requiredSignatures) * 100)
                   );
                   return (
                     <tr
@@ -157,7 +157,12 @@ export default function SraidainmWorkspace() {
                             />
                           </div>
                           <span className="text-xs font-medium text-slate-700">
-                            {street.supportCount}/{threshold}
+                            {street.verifiedCount}/{street.requiredSignatures} fíoraithe
+                            {street.rawSupportCount > street.verifiedCount && (
+                              <span className="ml-1 text-slate-400">
+                                ({street.rawSupportCount} iomlán)
+                              </span>
+                            )}
                           </span>
                         </div>
                       </td>
@@ -166,7 +171,7 @@ export default function SraidainmWorkspace() {
                           <span className="inline-flex items-center rounded-full bg-emerald-100 px-2.5 py-0.5 font-medium text-emerald-800">
                             Issue #{street.githubIssueNumber}
                           </span>
-                        ) : street.supportCount >= threshold ? (
+                        ) : street.verifiedCount >= threshold ? (
                           <span className="inline-flex items-center rounded-full bg-amber-100 px-2.5 py-0.5 font-medium text-amber-800">
                             Ag feitheamh ar shioncrónú
                           </span>

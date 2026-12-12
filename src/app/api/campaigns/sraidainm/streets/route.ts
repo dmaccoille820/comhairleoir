@@ -31,23 +31,39 @@ export async function GET() {
   try {
     const campaign = await ensureSraidainmCampaign();
 
-    const streets = await prisma.street.findMany({
-      where: { campaignId: campaign.id },
-      orderBy: [{ supportCount: "desc" }, { nameEn: "asc" }],
-      select: {
-        id: true,
-        nameEn: true,
-        nameGa: true,
-        deaWard: true,
-        councilArea: true,
-        postcodePrefix: true,
-        latitude: true,
-        longitude: true,
-        supportCount: true,
-        thresholdReachedAt: true,
-        githubIssueNumber: true,
-        githubIssueUrl: true,
-      },
+    const streets = await db.street.findMany({
+      where: { campaign: { slug: "sraidainm" } },
+      include: { councilPolicy: true },
+      orderBy: [{ verifiedCount: "desc" }, { rawSupportCount: "desc" }],
+    });
+    const formattedStreets = streets.map((s) => {
+      const totalEligible = s.registeredVoters + s.commercialOccupiers;
+      // Use CouncilPolicy percentage if Electoral Register count is loaded; fallback to 10 if 0
+      const requiredSignatures =
+        totalEligible > 0
+          ? Math.max(1, Math.ceil(totalEligible * s.councilPolicy.petitionPercent))
+          : 10;
+
+      return {
+        id: s.id,
+        nameEn: s.nameEn,
+        nameGa: s.nameGa,
+        etymologyNote: s.etymologyNote,
+        deaWards: s.deaWards,
+        councilArea: s.councilArea,
+        postcodePrefix: s.postcodePrefix,
+        latitude: s.latitude,
+        longitude: s.longitude,
+        geometryJson: s.geometryJson,
+        registeredVoters: s.registeredVoters,
+        rawSupportCount: s.rawSupportCount,
+        verifiedCount: s.verifiedCount,
+        requiredSignatures,
+        hasRegisterData: totalEligible > 0,
+        thresholdReachedAt: s.thresholdReachedAt,
+        githubIssueNumber: s.githubIssueNumber,
+        githubIssueUrl: s.githubIssueUrl,
+      };
     });
 
     return NextResponse.json({

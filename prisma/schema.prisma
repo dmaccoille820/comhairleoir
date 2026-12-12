@@ -10,7 +10,7 @@ generator client {
 datasource db {
   // Local development: "sqlite" (connection URL configured in prisma.config.ts / .env)
   // Production (Neon): switch provider to "postgresql" and set Neon DATABASE_URL in .env
-  provider = "sqlite"
+  provider = "postgresql"
 }
 
 // ============================================================================
@@ -25,8 +25,7 @@ model Campaign {
   description  String
   type         String   // "STREET_SIGNAGE" | "PETITION" | "CONSULTATION"
   status       String   @default("ACTIVE") // "DRAFT" | "ACTIVE" | "PAUSED" | "ARCHIVED"
-  threshold    Int      @default(10) // Number of supporters required before auto-creating a GitHub issue
-  githubLabel  String   @default("feachtas")
+   githubLabel  String   @default("feachtas")
   configJson   String?  // Optional JSON string for campaign-specific settings (e.g., map center, council name)
   createdAt    DateTime @default(now())
   updatedAt    DateTime @updatedAt
@@ -37,6 +36,22 @@ model Campaign {
   @@index([type])
 }
 
+model PostcodeLookup {
+  id              String  @id @default(cuid())
+  postcode        String  @unique
+  streetNameEn    String?
+  deaWard         String  // e.g., "Glengormley Urban (Burnthill)"
+  deaWardGa       String? // e.g., "Gleann Gormlaithe Uirbeach (Cnoc an Aoil)"
+  etymologyNote   String? // e.g., "Gleann Gormlaithe — 'Gormlaith's Glen'"
+  councilArea     String
+
+  streetId        String?
+  street          Street? @relation(fields: [streetId], references: [id], onDelete: SetNull)
+
+  @@index([streetId])
+}
+
+
 model Street {
   id                  String    @id @default(cuid())
   campaignId          String
@@ -44,15 +59,33 @@ model Street {
 
   nameEn              String    // Official English street name
   nameGa              String?   // Proposed or existing Irish street name
-  deaWard             String    // District Electoral Area / Ward (e.g., "Botanic", "Black Mountain")
-  councilArea         String    // e.g., "Belfast City Council", "Derry City and Strabane"
-  postcodePrefix      String?   // Non-identifying prefix only, e.g., "BT12"
+  deaWards            String    // District Electoral Areas / Wards (e.g., "Glengormley Urban, Macedon")
+  councilArea         String    // e.g., "Antrim and Newtownabbey", "Belfast City"
+  postcodePrefix      String?   // Non-identifying prefix only, e.g., "BT36"
+
+  etymologyNote       String?   // Historical/linguistic breakdown of the street name
+  translationStatus   String    @default("UNVERIFIED") // "OSM_TAGGED" | "AI_SUGGESTED" | "COUNCIL_APPROVED"
+
 
   latitude            Float
   longitude           Float
   geometryJson        String?   // Optional GeoJSON LineString for highlighting the street on Leaflet
 
-  supportCount        Int       @default(0)
+  councilPolicyId     String
+  councilPolicy       CouncilPolicy @relation(fields: [councilPolicyId], references: [id])
+
+  // Electoral Register Denominators (Updated per DEA register release)
+  registeredVoters    Int       @default(0) // Total individual electors on this street
+  commercialOccupiers Int       @default(0) // Eligible commercial premises (counted in A&N)
+  householdCount      Int       @default(0) // Useful for reference or household-based councils
+  registerYear        Int?      // e.g., 2026 (tracks which annual register the count came from)
+
+  // Support Tracking (Split raw intake vs. council-valid signatures)
+  rawSupportCount     Int       @default(0) // Total wishes submitted via AI Studio app
+  verifiedCount       Int       @default(0) // Confirmed on Electoral Register for this street
+
+  // Workflow Stage for Council Submission
+  stage               String    @default("GATHERING") // "GATHERING" | "THRESHOLD_MET" | "SUBMITTED" | "CANVASSING" | "APPROVED"
   thresholdReachedAt  DateTime?
 
   // GitHub Projects v2 linkage (populated once threshold is met)
@@ -63,10 +96,12 @@ model Street {
   createdAt           DateTime  @default(now())
   updatedAt           DateTime  @updatedAt
 
+  // Relations
   supports            StreetSupport[]
+  postcodes           PostcodeLookup[] // Back-relation: all postcodes belonging to this street
 
-  @@unique([campaignId, nameEn, deaWard])
-  @@index([campaignId, supportCount])
+  @@unique([campaignId, nameEn, councilPolicyId])
+  @@index([campaignId, verifiedCount])
   @@index([githubIssueNumber])
 }
 
@@ -80,6 +115,7 @@ model Constituent {
   fullName       String
   email          String    @unique
   phone          String?
+  houseNumber String?
   addressLine    String?   // Kept strictly private for electoral/council verification
   postcode       String?   // Kept strictly private
   deaWard        String?
@@ -90,10 +126,11 @@ model Constituent {
   consentVersion String    @default("v1.0")
   retentionUntil DateTime? // Scheduled review/anonymization date under UK GDPR
   anonymizedAt   DateTime?
-
+  // String for private optional admin use
+electorNumber String?
   createdAt      DateTime  @default(now())
   updatedAt      DateTime  @updatedAt
-
+isRegistered Boolean @default(false) // if false, the electorNumber is invalid
   streetSupports StreetSupport[]
   caseworks      Casework[]
 
@@ -106,11 +143,12 @@ model StreetSupport {
   street        Street      @relation(fields: [streetId], references: [id], onDelete: Cascade)
   constituentId String
   constituent   Constituent @relation(fields: [constituentId], references: [id], onDelete: Cascade)
+verificationStatus String @default("PENDING") // "PENDING" | "VERIFIED_ELECTOR" | "NOT_ON_REGISTER" | "DUPLICATE_ADDRESS"
 
   proposedNameGa String?    // Resident's suggested Irish street name if different
   signageType    String     @default("DUAL_LANGUAGE") // "DUAL_LANGUAGE" | "IRISH_ONLY"
   privateNote    String?    // Stored locally only; never synced to GitHub
-  verified       Boolean    @default(false)
+  
 
   createdAt     DateTime    @default(now())
 
@@ -214,3 +252,20 @@ model GitHubSyncLog {
   @@index([entityType, entityId])
   @@index([status])
 }
+
+// ============================================================================
+// 5. COUNCIL POLICY (Policy Configuration for Automatic Metric-Based Street Assignment)
+// ============================================================================
+
+model CouncilPolicy {
+  id                  String   @id @default(cuid())
+  councilArea         String   @unique // e.g., "Antrim and Newtownabbey", "Belfast City"
+  petitionPercent     Float    // e.g., 0.3334 (33.3% for A&N) or 0.0001 (1 person for Belfast)
+  canvassPercent      Float    // e.g., 0.6667 (66.7% for A&N) or 0.1500 (15% for Belfast)
+  countNonResponsesAs String   @default("NO") // "NO" (A&N) | "IGNORE" (Belfast)
+  basis               String   @default("ELECTORAL_REGISTER") // "ELECTORAL_REGISTER" | "HOUSEHOLD"
+  monthlyQuota        Int?     // e.g., 3 for Antrim & Newtownabbey
+
+  streets             Street[]
+}
+
