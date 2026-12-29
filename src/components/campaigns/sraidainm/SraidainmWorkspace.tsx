@@ -147,7 +147,7 @@ export default function SraidainmWorkspace() {
                           </span>
                         )}
                       </td>
-                      <td className="py-2.5 pr-4 text-slate-600">{street.deaWard}</td>
+                      <td className="py-2.5 pr-4 text-slate-600">{street.deaWards}</td>
                       <td className="py-2.5 pr-4">
                         <div className="flex items-center gap-2">
                           <div className="h-2 w-24 overflow-hidden rounded-full bg-slate-200">

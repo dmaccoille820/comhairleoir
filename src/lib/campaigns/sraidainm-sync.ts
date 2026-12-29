@@ -1,5 +1,16 @@
-import { prisma } from "@/lib/db";
+import { db } from "@/lib/db";
 import { createGitHubIssueAndAddToProject } from "@/lib/github/projects";
+
+function getRequiredSignatures(street: {
+  registeredVoters: number;
+  commercialOccupiers: number;
+  councilPolicy: { petitionPercent: number };
+}): number {
+  const totalEligible = street.registeredVoters + street.commercialOccupiers;
+  return totalEligible > 0
+    ? Math.max(1, Math.ceil(totalEligible * street.councilPolicy.petitionPercent))
+    : 10;
+}
 
 /**
  * Syncs a street that has met its campaign threshold to GitHub Issues + Projects v2.
@@ -7,9 +18,9 @@ import { createGitHubIssueAndAddToProject } from "@/lib/github/projects";
  * Strictly GDPR-safe: never queries or transmits Constituent PII.
  */
 export async function syncStreetThresholdToGitHub(streetId: string) {
-  const street = await prisma.street.findUnique({
+  const street = await db.street.findUnique({
     where: { id: streetId },
-    include: { campaign: true },
+    include: { campaign: true, councilPolicy: true },
   });
 
   if (!street) {
@@ -20,7 +31,9 @@ export async function syncStreetThresholdToGitHub(streetId: string) {
     return { skipped: true, reason: "already_synced", issueNumber: street.githubIssueNumber };
   }
 
-  if (street.verifiedCount < street.campaign.threshold) {
+  const requiredSignatures = getRequiredSignatures(street);
+
+  if (street.verifiedCount < requiredSignatures) {
     return { skipped: true, reason: "below_threshold" };
   }
 
@@ -28,22 +41,22 @@ export async function syncStreetThresholdToGitHub(streetId: string) {
     ? `${street.nameEn} / ${street.nameGa}`
     : street.nameEn;
 
-  const title = `[Sráidainm] Tairseach sroichte: ${bilingualTitle} (${street.deaWard})`;
+  const title = `[Sráidainm] Tairseach sroichte: ${bilingualTitle} (${street.deaWards})`;
 
   const osmUrl = `https://www.openstreetmap.org/?mlat=${street.latitude}&mlon=${street.longitude}#map=17/${street.latitude}/${street.longitude}`;
 
   const body = [
     `## Feachtas: ${street.campaign.titleGa} (${street.campaign.title})`,
     "",
-    `Tá an tairseach tacaíochta (**${street.campaign.threshold}**) sroichte don tsráid seo.`,
+    `Tá an tairseach tacaíochta (**${requiredSignatures}**) sroichte don tsráid seo.`,
     "",
     "### Sonraí na Sráide (Gan Sonraí Pearsanta / GDPR-Safe)",
     `- **Ainm Oifigiúil (EN):** ${street.nameEn}`,
     `- **Ainm Molta (GA):** ${street.nameGa ?? "Le deimhniú"}`,
-    `- **Toghlimistéar (DEA/Ward):** ${street.deaWard}`,
+    `- **Toghlimistéar (DEA/Ward):** ${street.deaWards}`,
     `- **Comhairle:** ${street.councilArea}`,
     street.postcodePrefix ? `- **Réimír Phoist:** ${street.postcodePrefix}` : null,
-    `- **Líon Tacaíochtaí Fíoraithe:** ${street.verifiedCount} / ${street.campaign.threshold}`,
+    `- **Líon Tacaíochtaí Fíoraithe:** ${street.verifiedCount} / ${requiredSignatures}`,
     `- **Suíomh ar an Léarscáil:** [OpenStreetMap](${osmUrl})`,
     "",
     "### Na Chéad Chéimeanna Eile",
@@ -69,8 +82,8 @@ export async function syncStreetThresholdToGitHub(streetId: string) {
       },
     });
 
-    await prisma.$transaction([
-      prisma.street.update({
+    await db.$transaction([
+      db.street.update({
         where: { id: street.id },
         data: {
           githubIssueNumber: result.issueNumber,
@@ -79,7 +92,7 @@ export async function syncStreetThresholdToGitHub(streetId: string) {
           thresholdReachedAt: street.thresholdReachedAt ?? new Date(),
         },
       }),
-      prisma.gitHubSyncLog.create({
+      db.gitHubSyncLog.create({
         data: {
           entityType: "STREET",
           entityId: street.id,
@@ -94,7 +107,7 @@ export async function syncStreetThresholdToGitHub(streetId: string) {
     return { skipped: false, ...result };
   } catch (error) {
     const message = error instanceof Error ? error.message : "Unknown GitHub sync error";
-    await prisma.gitHubSyncLog.create({
+    await db.gitHubSyncLog.create({
       data: {
         entityType: "STREET",
         entityId: street.id,
@@ -112,7 +125,7 @@ export async function syncStreetThresholdToGitHub(streetId: string) {
  * Uses only the anonymized referenceCode and non-PII publicSummary.
  */
 export async function syncCaseworkToGitHub(caseworkId: string) {
-  const item = await prisma.casework.findUnique({
+  const item = await db.casework.findUnique({
     where: { id: caseworkId },
   });
 
@@ -160,8 +173,8 @@ export async function syncCaseworkToGitHub(caseworkId: string) {
     },
   });
 
-  await prisma.$transaction([
-    prisma.casework.update({
+  await db.$transaction([
+    db.casework.update({
       where: { id: item.id },
       data: {
         githubIssueNumber: result.issueNumber,
@@ -169,7 +182,7 @@ export async function syncCaseworkToGitHub(caseworkId: string) {
         githubProjectItemId: result.projectItemId,
       },
     }),
-    prisma.gitHubSyncLog.create({
+    db.gitHubSyncLog.create({
       data: {
         entityType: "CASEWORK",
         entityId: item.id,
@@ -189,20 +202,23 @@ export async function syncCaseworkToGitHub(caseworkId: string) {
  * finds all streets above threshold and all new casework items lacking a GitHub issue.
  */
 export async function reconcilePendingGitHubItems() {
-  const activeCampaigns = await prisma.campaign.findMany({
+  const activeCampaigns = await db.campaign.findMany({
     where: { status: "ACTIVE" },
     include: {
       streets: {
         where: { githubIssueNumber: null },
+        include: { councilPolicy: true },
       },
     },
   });
 
   const pendingStreets = activeCampaigns.flatMap((campaign) =>
-    campaign.streets.filter((street) => street.verifiedCount >= campaign.threshold)
+    campaign.streets.filter(
+      (street) => street.verifiedCount >= getRequiredSignatures(street)
+    )
   );
 
-  const pendingCaseworks = await prisma.casework.findMany({
+  const pendingCaseworks = await db.casework.findMany({
     where: {
       githubIssueNumber: null,
       status: { in: ["NEW", "IN_PROGRESS"] },

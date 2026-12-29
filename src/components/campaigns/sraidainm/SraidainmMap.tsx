@@ -116,7 +116,7 @@ export default function SraidainmMap({
         : street.nameEn;
 
       marker.bindTooltip(
-        `<strong>${title}</strong><br/>${street.deaWard} — ${street.verifiedCount}/${threshold} tacaíocht`,
+        `<strong>${title}</strong><br/>${street.deaWards} — ${street.verifiedCount}/${target} tacaíocht`,
         { direction: "top" }
       );
 

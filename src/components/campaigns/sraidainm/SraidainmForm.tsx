@@ -180,7 +180,7 @@ export default function SraidainmForm({
             {selectedStreet.etymologyNote}
           </div>
           <div className="text-xs text-emerald-800">
-            {selectedStreet.deaWard} &bull; {selectedStreet.verifiedCount}/{threshold}{" "}
+            {selectedStreet.deaWards} &bull; {selectedStreet.verifiedCount}/{selectedStreet.requiredSignatures}{" "}
             tacaíocht go dtí seo
           </div>
         </div>

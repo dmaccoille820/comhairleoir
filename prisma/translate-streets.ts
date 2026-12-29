@@ -1,10 +1,150 @@
 import 'dotenv/config';
 import { PrismaClient } from '@prisma/client';
 import { PrismaBetterSqlite3 } from '@prisma/adapter-better-sqlite3';
+import { PrismaPg } from '@prisma/adapter-pg';
+import { Pool } from 'pg';
 
-const dbUrl = (process.env.DATABASE_URL || './dev.db').replace(/^file:/, '');
-const adapter = new PrismaBetterSqlite3({ url: dbUrl });
-const prisma = new PrismaClient({ adapter });
+const rawDbUrl = process.env.DATABASE_URL || 'file:./dev.db';
+const isPostgres =
+    rawDbUrl.startsWith('postgresql://') || rawDbUrl.startsWith('postgres://');
+
+let pgPool: Pool | undefined;
+const prisma = isPostgres
+    ? (() => {
+          pgPool = new Pool({ connectionString: rawDbUrl });
+          return new PrismaClient({ adapter: new PrismaPg(pgPool) });
+      })()
+    : new PrismaClient({
+          adapter: new PrismaBetterSqlite3({ url: rawDbUrl.replace(/^file:/, '') }),
+      });
+
+const LOGAINM_API_BASE = 'https://www.logainm.ie/api/v1.0/';
+const LOGAINM_API_KEY = process.env.LOGAINM_API_KEY?.trim() || '';
+
+interface LogainmPlace {
+    id: number;
+    nameGa: string;
+    nameEn: string;
+    category?: string;
+    county?: string;
+}
+
+const logainmCache = new Map<string, LogainmPlace | null>();
+
+function sleep(ms: number) {
+    return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+function normalizeText(value: string): string {
+    return value
+        .toLowerCase()
+        .replace(/['’`]/g, '')
+        .replace(/[^a-z0-9\s]/g, ' ')
+        .replace(/\s+/g, ' ')
+        .trim();
+}
+
+function extractLogainmPlace(raw: Record<string, unknown>): LogainmPlace | null {
+    const idRaw = raw.ID ?? raw.id;
+    const nameGaRaw = raw.NameGA ?? raw.nameGA ?? raw.nameGa;
+    const nameEnRaw = raw.NameEN ?? raw.nameEN ?? raw.nameEn;
+
+    if (typeof idRaw !== 'number' || typeof nameGaRaw !== 'string' || !nameGaRaw.trim()) {
+        return null;
+    }
+
+    return {
+        id: idRaw,
+        nameGa: nameGaRaw.trim(),
+        nameEn: typeof nameEnRaw === 'string' ? nameEnRaw.trim() : '',
+        category:
+            typeof (raw.Category ?? raw.category) === 'string'
+                ? String(raw.Category ?? raw.category)
+                : undefined,
+        county:
+            typeof (raw.County ?? raw.county) === 'string'
+                ? String(raw.County ?? raw.county)
+                : undefined,
+    };
+}
+
+/**
+ * Queries the official Gaois Logainm v1.0 REST API (which also serves street
+ * records tagged CategoryID=SR matching sraidainm.ie IDs).
+ * Returns null gracefully if LOGAINM_API_KEY is unset or no confident match exists.
+ */
+async function queryLogainm(params: {
+    query: string;
+    latitude?: number;
+    longitude?: number;
+    radius?: number;
+    categoryId?: string;
+}): Promise<LogainmPlace | null> {
+    if (!LOGAINM_API_KEY) return null;
+
+    const cleanQuery = params.query.trim();
+    if (cleanQuery.length < 2) return null;
+
+    const cacheKey = [
+        params.categoryId ?? 'ALL',
+        normalizeText(cleanQuery),
+        params.latitude?.toFixed(2) ?? '',
+        params.longitude?.toFixed(2) ?? '',
+    ].join('|');
+
+    if (logainmCache.has(cacheKey)) {
+        return logainmCache.get(cacheKey) ?? null;
+    }
+
+    const url = new URL(LOGAINM_API_BASE);
+    url.searchParams.set('Query', cleanQuery);
+    url.searchParams.set('PerPage', '15');
+    if (params.categoryId) url.searchParams.set('CategoryID', params.categoryId);
+    if (typeof params.latitude === 'number' && typeof params.longitude === 'number') {
+        url.searchParams.set('Latitude', String(params.latitude));
+        url.searchParams.set('Longitude', String(params.longitude));
+        url.searchParams.set('Radius', String(params.radius ?? 5000));
+    }
+
+    try {
+        await sleep(120); // Polite rate limiting for Gaois API
+        const res = await fetch(url.toString(), {
+            headers: {
+                Accept: 'application/json',
+                'X-Api-Key': LOGAINM_API_KEY,
+            },
+            signal: AbortSignal.timeout(8000),
+        });
+
+        if (!res.ok) {
+            console.warn(`⚠️ Logainm API HTTP ${res.status} for "${cleanQuery}"`);
+            logainmCache.set(cacheKey, null);
+            return null;
+        }
+
+        const payload = (await res.json()) as {
+            Results?: Array<Record<string, unknown>>;
+            results?: Array<Record<string, unknown>>;
+        };
+        const rawResults = payload.Results ?? payload.results ?? [];
+        const places = rawResults
+            .map(extractLogainmPlace)
+            .filter((p): p is LogainmPlace => p !== null);
+
+        const targetNorm = normalizeText(cleanQuery);
+        // Prefer an exact English name match (Logainm already sorts by proximity when lat/lon are given)
+        const exactMatch =
+            places.find((p) => normalizeText(p.nameEn) === targetNorm) ?? null;
+
+        logainmCache.set(cacheKey, exactMatch);
+        return exactMatch;
+    } catch (error) {
+        const msg = error instanceof Error ? error.message : String(error);
+        console.warn(`⚠️ Logainm lookup failed for "${cleanQuery}": ${msg}`);
+        logainmCache.set(cacheKey, null);
+        return null;
+    }
+}
 
 interface StemInfo {
     ga: string;       // Irish genitive/attributive form used after Bóthar/Sráid/Páirc
@@ -207,7 +347,15 @@ const GAELIC_ROOT_CLUES: { prefix: string; rootGa: string; meaning: string }[] =
     { prefix: 'alt', rootGa: 'Alt', meaning: "'Ravine / glen-side'" },
 ];
 
-function translateStreet(nameEn: string): { nameGa: string; etymologyNote: string } {
+async function translateStreet(
+    nameEn: string,
+    latitude: number,
+    longitude: number
+): Promise<{
+    nameGa: string;
+    etymologyNote: string;
+    status: 'AI_SUGGESTED' | 'LOGAINM_VERIFIED';
+}> {
     const words = nameEn.trim().split(/\s+/);
     const lastWordRaw = words[words.length - 1];
     const lastWordKey = lastWordRaw.toLowerCase().replace(/[^a-z]/g, '');
@@ -220,7 +368,7 @@ function translateStreet(nameEn: string): { nameGa: string; etymologyNote: strin
     // Check for trailing directional modifiers (e.g., "Antrim Road North")
     let directionGa = '';
     let directionNote = '';
-    let coreStemWords = [...stemWords];
+    const coreStemWords = [...stemWords];
 
     if (coreStemWords.length > 1) {
         const possibleDir = coreStemWords[coreStemWords.length - 1].toLowerCase();
@@ -245,10 +393,48 @@ function translateStreet(nameEn: string): { nameGa: string; etymologyNote: strin
         const note = suffixInfo
             ? `${fullGa} — ${localMatch.nominative} (${localMatch.meaning}) + ${suffixInfo.ga} (${suffixInfo.meaning})${directionNote}.`
             : `${fullGa} — ${localMatch.meaning}${directionNote}.`;
-        return { nameGa: fullGa, etymologyNote: note };
+        return { nameGa: fullGa, etymologyNote: note, status: 'AI_SUGGESTED' };
     }
 
-    // 2. Partial match on first word (e.g., "Carnmoney Hill" or "Templepatrick Heights")
+    // 2. Exact street match in Logainm.ie (CategoryID=SR, which shares IDs with sraidainm.ie)
+    const logainmStreet = await queryLogainm({
+        query: nameEn,
+        latitude,
+        longitude,
+        radius: 5000,
+        categoryId: 'SR',
+    });
+    if (logainmStreet) {
+        return {
+            nameGa: logainmStreet.nameGa,
+            etymologyNote: `${logainmStreet.nameGa} — Verified via Logainm/Sráidainm (ID ${logainmStreet.id}: https://www.sraidainm.ie/ga/${logainmStreet.id}).`,
+            status: 'LOGAINM_VERIFIED',
+        };
+    }
+
+    // 3. Stem/townland match in Logainm.ie (e.g., local townland or village not in LOCAL_STEMS)
+    if (coreStemRaw.length >= 3) {
+        const logainmPlace = await queryLogainm({
+            query: coreStemRaw,
+            latitude,
+            longitude,
+            radius: 10000,
+        });
+        if (logainmPlace) {
+            const fullGa = suffixInfo
+                ? `${suffixInfo.ga} ${logainmPlace.nameGa}${directionGa}`.trim()
+                : `${logainmPlace.nameGa}${directionGa}`.trim();
+            return {
+                nameGa: fullGa,
+                etymologyNote: `${fullGa} — Stem '${logainmPlace.nameGa}' matched via Logainm (ID ${logainmPlace.id}: https://www.logainm.ie/ga/${logainmPlace.id})${
+                    suffixInfo ? ` + ${suffixInfo.ga} (${suffixInfo.meaning})` : ''
+                }${directionNote}.`,
+                status: 'LOGAINM_VERIFIED',
+            };
+        }
+    }
+
+    // 4. Partial match on first word (e.g., "Carnmoney Hill" or "Templepatrick Heights")
     const firstWordKey = coreStemWords[0]?.toLowerCase().replace(/[^a-z]/g, '') || '';
     const firstWordMatch = LOCAL_STEMS[firstWordKey];
     if (firstWordMatch && coreStemWords.length > 1) {
@@ -262,10 +448,10 @@ function translateStreet(nameEn: string): { nameGa: string; etymologyNote: strin
         const fullGa = suffixInfo ? `${suffixInfo.ga} ${stemGa}${directionGa}` : `${stemGa}${directionGa}`;
         const note = `${fullGa} — Derived from ${firstWordMatch.nominative} (${firstWordMatch.meaning})${secondMatch ? ` and ${secondMatch.nominative} (${secondMatch.meaning})` : ''
             }.`;
-        return { nameGa: fullGa.trim(), etymologyNote: note };
+        return { nameGa: fullGa.trim(), etymologyNote: note, status: 'AI_SUGGESTED' };
     }
 
-    // 3. Gaelic root clue detection (e.g., "Bally...", "Knock...", "Drum...")
+    // 5. Gaelic root clue detection (e.g., "Bally...", "Knock...", "Drum...")
     const rootClue = GAELIC_ROOT_CLUES.find(
         (r) => coreStemKey.startsWith(r.prefix) && coreStemKey.length > r.prefix.length + 1
     );
@@ -275,30 +461,38 @@ function translateStreet(nameEn: string): { nameGa: string; etymologyNote: strin
             : `${coreStemRaw}${directionGa}`;
         const note = `${fullGa} — Contains the Irish element '${rootClue.rootGa}' (${rootClue.meaning})${suffixInfo ? ` + ${suffixInfo.ga} (${suffixInfo.meaning})` : ''
             }.`;
-        return { nameGa: fullGa.trim(), etymologyNote: note };
+        return { nameGa: fullGa.trim(), etymologyNote: note, status: 'AI_SUGGESTED' };
     }
 
-    // 4. Fallback: Translate the street suffix cleanly while preserving the proper noun
+    // 6. Fallback: Translate the street suffix cleanly while preserving the proper noun
     if (suffixInfo && coreStemRaw) {
         const fullGa = `${suffixInfo.ga} ${coreStemRaw}${directionGa}`.trim();
         const note = `${fullGa} — '${suffixInfo.ga}' (${suffixInfo.meaning}) + ${coreStemRaw}${directionNote}.`;
-        return { nameGa: fullGa, etymologyNote: note };
+        return { nameGa: fullGa, etymologyNote: note, status: 'AI_SUGGESTED' };
     }
 
     return {
         nameGa: nameEn,
         etymologyNote: `Local street name (${nameEn}) — awaiting local historical/Irish verification.`,
+        status: 'AI_SUGGESTED',
     };
 }
 
 async function main() {
     console.log('🇮🇪 Starting Irish translation & etymology enrichment for Streets...');
+    if (LOGAINM_API_KEY) {
+        console.log('🌐 Logainm.ie API v1.0 enabled (CategoryID=SR & townland lookups).');
+    } else {
+        console.log('ℹ️ LOGAINM_API_KEY not set — running with local dictionary & heuristics only.');
+    }
 
     const streets = await prisma.street.findMany({
         select: {
             id: true,
             nameEn: true,
             nameGa: true,
+            latitude: true,
+            longitude: true,
             translationStatus: true,
         },
     });
@@ -306,10 +500,19 @@ async function main() {
     console.log(`📋 Found ${streets.length} streets to process.`);
 
     let osmPreserved = 0;
+    let logainmCount = 0;
     let translatedCount = 0;
 
     for (const street of streets) {
-        // Preserve streets that already had a verified name:ga tag from OpenStreetMap
+        // Preserve already verified or OSM-tagged translations
+        if (
+            street.translationStatus === 'COUNCIL_APPROVED' ||
+            street.translationStatus === 'OSM_TAGGED'
+        ) {
+            osmPreserved++;
+            continue;
+        }
+
         if (street.nameGa && street.translationStatus === 'UNVERIFIED') {
             await prisma.street.update({
                 where: { id: street.id },
@@ -322,22 +525,31 @@ async function main() {
             continue;
         }
 
-        const { nameGa, etymologyNote } = translateStreet(street.nameEn);
+        const { nameGa, etymologyNote, status } = await translateStreet(
+            street.nameEn,
+            street.latitude,
+            street.longitude
+        );
 
         await prisma.street.update({
             where: { id: street.id },
             data: {
                 nameGa,
                 etymologyNote,
-                translationStatus: 'AI_SUGGESTED',
+                translationStatus: status,
             },
         });
 
-        translatedCount++;
+        if (status === 'LOGAINM_VERIFIED') {
+            logainmCount++;
+        } else {
+            translatedCount++;
+        }
     }
 
-    console.log(`✅ Preserved ${osmPreserved} existing OSM Irish street names.`);
-    console.log(`🎉 Generated Irish translations & etymologies for ${translatedCount} streets!`);
+    console.log(`✅ Preserved ${osmPreserved} existing OSM/Council-approved street names.`);
+    console.log(`🌐 Matched ${logainmCount} street/stem names via Logainm.ie API.`);
+    console.log(`🎉 Generated Irish translations & etymologies for ${translatedCount} additional streets!`);
 }
 
 main()
@@ -347,4 +559,5 @@ main()
     })
     .finally(async () => {
         await prisma.$disconnect();
+        await pgPool?.end();
     });

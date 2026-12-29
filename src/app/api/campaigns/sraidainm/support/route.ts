@@ -29,7 +29,7 @@ const SupportSubmissionSchema = z
       .transform((val) => val.replace(/\s+/g, "").toUpperCase()),
     privateNote: z.string().max(500).optional().nullable(),
     gdprConsent: z.literal(true, {
-      errorMap: () => ({ message: "Caithfidh tú toiliú le rialacha GDPR" }),
+      message: "Caithfidh tú toiliú le rialacha GDPR",
     }),
   })
   .refine(
@@ -186,8 +186,12 @@ export async function POST(req: Request) {
           verificationStatus: constituent.isRegistered ? "VERIFIED_ELECTOR" : "PENDING",
         },
       });
-    } catch (err: any) {
-      if (err?.code === "P2002") {
+    } catch (err: unknown) {
+      const code =
+        typeof err === "object" && err !== null && "code" in err
+          ? (err as { code?: unknown }).code
+          : undefined;
+      if (code === "P2002") {
         return NextResponse.json(
           { error: "Tá do thacaíocht cláraithe cheana féin don tsráid seo." },
           { status: 409 }
@@ -215,7 +219,7 @@ export async function POST(req: Request) {
         : 10;
 
     const thresholdReached = updatedStreet.verifiedCount >= requiredSignatures;
-    let githubSynced = Boolean(updatedStreet.githubIssueNumber);
+    const githubSynced = Boolean(updatedStreet.githubIssueNumber);
 
     if (thresholdReached && !updatedStreet.thresholdReachedAt) {
       await db.street.update({
