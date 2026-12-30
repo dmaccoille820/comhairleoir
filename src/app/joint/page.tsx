@@ -1,7 +1,5 @@
 import { db } from "@/lib/db";
 
-export const dynamic = "force-dynamic";
-
 export default async function JointDraftsPage() {
   const drafts = await db.jointDraft.findMany({
     include: { approvals: { include: { councillor: true } } },

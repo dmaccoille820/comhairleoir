@@ -1,7 +1,6 @@
 import { db } from "@/lib/db";
 import PostsBoard from "@/components/backoffice/PostsBoard";
 
-export const dynamic = "force-dynamic";
 
 export default async function PostsPage() {
   const [posts, councillors] = await Promise.all([

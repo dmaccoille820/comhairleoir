@@ -1,7 +1,5 @@
 import { db } from "@/lib/db";
 
-export const dynamic = "force-dynamic";
-
 export default async function GroupsPage() {
   const groups = await db.communityGroup.findMany({
     include: { dea: true },

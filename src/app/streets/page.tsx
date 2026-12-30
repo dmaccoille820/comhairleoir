@@ -1,8 +1,6 @@
 import { db } from "@/lib/db";
 import { irishFormLabel } from "@/lib/irish-form";
 
-export const dynamic = "force-dynamic";
-
 function badgeClass(status: string) {
   if (status === "verified") return "bg-emerald-100 text-emerald-800";
   if (status === "sourced") return "bg-sky-100 text-sky-800";

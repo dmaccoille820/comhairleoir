@@ -1,9 +1,10 @@
 import Link from "next/link";
 import { db } from "@/lib/db";
+import { connection } from "next/server";
 
-export const dynamic = "force-dynamic";
 
 export default async function HomePage() {
+  await connection();
   const now = new Date();
   const in30 = new Date(now);
   in30.setDate(in30.getDate() + 30);
