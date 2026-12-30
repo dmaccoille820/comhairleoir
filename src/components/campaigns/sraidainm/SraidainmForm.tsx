@@ -153,7 +153,7 @@ export default function SraidainmForm({
       <div className="flex items-start justify-between gap-2">
         <div>
           <h2 className="text-lg font-semibold text-slate-900">
-            Cláraigh Tacaíocht — Sráidainm
+            Cláraigh Tacaíocht - Sráidainm
           </h2>
           <p className="text-xs text-slate-500">
             Tairseach uathoibrithe: {threshold} tacaíocht in aghaidh na sráide.
@@ -176,6 +176,11 @@ export default function SraidainmForm({
           <div className="font-semibold">
             {selectedStreet.nameEn}
             {selectedStreet.nameGa ? ` / ${selectedStreet.nameGa}` : ""}
+            {selectedStreet.nameGa &&
+            (selectedStreet.irishFormStatus === "candidate" ||
+              !selectedStreet.irishFormStatus)
+              ? " (iarrthóir)"
+              : ""}
             {selectedStreet.requiredSignatures}
             {selectedStreet.etymologyNote}
           </div>

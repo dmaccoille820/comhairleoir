@@ -13,7 +13,7 @@ export default function SraidainmCampaignPage() {
             &larr; Ar ais chuig an bPríomhleathanach
           </Link>
           <h1 className="mt-1 text-2xl font-bold tracking-tight text-slate-900 sm:text-3xl">
-            Feachtas Sráidainm — Comharthaíocht Dhátheangach
+            Feachtas Sráidainm - Comharthaíocht Dhátheangach
           </h1>
           <p className="mt-1 max-w-2xl text-sm text-slate-600">
             Roghnaigh do shráid ar an léarscáil chun tacaíocht a chlárú do chomharthaí

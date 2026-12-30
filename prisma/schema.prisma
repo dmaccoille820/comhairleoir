@@ -1,7 +1,6 @@
-// use prisma-8
-// Prisma schema designed for Local-first SQLite development and Neon PostgreSQL production.
-// Note: Enum-like fields use String instead of Prisma `enum` blocks so the exact same
-// models remain compatible with both SQLite and PostgreSQL. Domain validation is enforced via Zod.
+// Prisma 7 - keep this generator and the driver adapters in prisma.config.ts / src/lib/db.ts.
+// Neon EU region is a later production cutover; do not change host region in this schema.
+// Enum-like fields use String instead of Prisma enum blocks so SQLite and PostgreSQL stay compatible.
 
 generator client {
   provider = "prisma-client-js"
@@ -42,7 +41,7 @@ model PostcodeLookup {
   streetNameEn    String?
   deaWard         String  // e.g., "Glengormley Urban (Burnthill)"
   deaWardGa       String? // e.g., "Gleann Gormlaithe Uirbeach (Cnoc an Aoil)"
-  etymologyNote   String? // e.g., "Gleann Gormlaithe — 'Gormlaith's Glen'"
+  etymologyNote   String? // e.g., "Gleann Gormlaithe - 'Gormlaith's Glen'"
   councilArea     String
 
   streetId        String?
@@ -64,7 +63,14 @@ model Street {
   postcodePrefix      String?   // Non-identifying prefix only, e.g., "BT36"
 
   etymologyNote       String?   // Historical/linguistic breakdown of the street name
-  translationStatus   String    @default("UNVERIFIED") // "OSM_TAGGED" | "AI_SUGGESTED" | "COUNCIL_APPROVED"
+  // translationStatus remains for existing scripts. irishFormStatus is the Layer 1 label:
+  // candidate (AI/heuristic) | sourced (Logainm/OSM) | verified (council).
+  translationStatus   String    @default("UNVERIFIED") // "OSM_TAGGED" | "AI_SUGGESTED" | "LOGAINM_VERIFIED" | "COUNCIL_APPROVED"
+  irishFormSource     String?   // "logainm" | "osm" | "local_dictionary" | "english_compound" | "gaelic_root" | "heuristic"
+  irishFormStatus     String    @default("candidate") // "candidate" | "sourced" | "verified"
+  councilStage        String    @default("none") // council process stage, separate from campaign gathering stage
+  deaId               String?
+  dea                 Dea?      @relation(fields: [deaId], references: [id], onDelete: SetNull)
 
 
   latitude            Float
@@ -99,10 +105,13 @@ model Street {
   // Relations
   supports            StreetSupport[]
   postcodes           PostcodeLookup[] // Back-relation: all postcodes belonging to this street
+  statusHistory       StreetStatusHistory[]
 
   @@unique([campaignId, nameEn, councilPolicyId])
   @@index([campaignId, verifiedCount])
   @@index([githubIssueNumber])
+  @@index([irishFormStatus])
+  @@index([deaId])
 }
 
 // ============================================================================
@@ -177,6 +186,10 @@ model Casework {
   constituentId       String
   constituent         Constituent @relation(fields: [constituentId], references: [id], onDelete: Restrict)
 
+  // Layer 3 silo key. App + later RLS must filter on this. No public /cases route in the pilot.
+  ownerCouncillorId   String?
+  ownerCouncillor     Councillor? @relation("CaseworkOwner", fields: [ownerCouncillorId], references: [id], onDelete: SetNull)
+
   // GitHub Projects v2 linkage
   githubIssueNumber   Int?
   githubIssueUrl      String?
@@ -188,6 +201,7 @@ model Casework {
   @@index([status, priority])
   @@index([deaWard])
   @@index([githubIssueNumber])
+  @@index([ownerCouncillorId])
 }
 
 model CommitteeMeeting {
@@ -216,7 +230,7 @@ model CommitteeMeeting {
 model PartyWork {
   id                  String    @id @default(cuid())
   title               String
-  category            String    // "CANVASSING" | "MOTION" | "PRESS" | "BRANCH_MEETING" | "POLICY"
+  category            String    // "MOTION" | "PRESS" | "BRANCH_MEETING" | "POLICY" (canvassing excluded)
   summary             String
   dueDate             DateTime?
 
@@ -269,3 +283,163 @@ model CouncilPolicy {
   streets             Street[]
 }
 
+
+
+// ============================================================================
+// 6. LAYER 1 BACK OFFICE - COUNCILLORS & SOCIAL PLANNER
+// ============================================================================
+
+model Councillor {
+  id           String   @id @default(cuid())
+  name         String
+  dea          String   // e.g., "Airport"
+  party        String   @default("Sinn Féin")
+  councilEmail String   @unique
+  role         String   @default("councillor") // "admin" | "councillor" | "viewer"
+  active       Boolean  @default(true)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  ownedPosts    SocialPost[] @relation("SocialPostOwner")
+  approvedPosts SocialPost[] @relation("SocialPostApprover")
+  ownedCases    Casework[]   @relation("CaseworkOwner")
+  ownedDeadlines Deadline[]  @relation("DeadlineOwner")
+  createdDrafts JointDraft[] @relation("JointDraftCreator")
+  draftApprovals JointDraftApproval[]
+
+  @@index([dea, active])
+}
+
+model Dea {
+  id        String   @id @default(cuid())
+  name      String   @unique // e.g. "Airport"
+  council   String   @default("Antrim and Newtownabbey")
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  groups  CommunityGroup[]
+  streets Street[]
+}
+
+model CommunityGroup {
+  id               String    @id @default(cuid())
+  name             String
+  deaId            String
+  dea              Dea       @relation(fields: [deaId], references: [id], onDelete: Cascade)
+  ward             String?
+  type             String    @default("community") // "community" | "sport" | "faith" | "youth" | "other"
+  activity         String?
+  publicEmail      String?
+  publicPhone      String?
+  fundingRoute     String?
+  outreachWave     String?
+  outreachStatus   String    @default("not_contacted")
+  lastContactedOn  DateTime?
+  notes            String?
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+
+  @@index([deaId, outreachStatus])
+}
+
+model FundingOpportunity {
+  id          String    @id @default(cuid())
+  title       String
+  funder      String
+  opensOn     DateTime?
+  closesAt    DateTime?
+  amountMin   Int?
+  amountMax   Int?
+  eligibility String?
+  url         String?
+  notes       String?
+  status      String    @default("open") // "open" | "closing" | "closed"
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  deadlines   Deadline[]
+
+  @@index([status, closesAt])
+}
+
+model Deadline {
+  id                 String    @id @default(cuid())
+  title              String
+  dueAt              DateTime
+  ownerCouncillorId  String?
+  ownerCouncillor    Councillor? @relation("DeadlineOwner", fields: [ownerCouncillorId], references: [id], onDelete: SetNull)
+  fundingId          String?
+  funding            FundingOpportunity? @relation(fields: [fundingId], references: [id], onDelete: SetNull)
+  reminderDaysBefore Int       @default(7)
+  done               Boolean   @default(false)
+  createdAt          DateTime  @default(now())
+  updatedAt          DateTime  @updatedAt
+
+  @@index([dueAt, done])
+}
+
+model StreetStatusHistory {
+  id        String   @id @default(cuid())
+  streetId  String
+  street    Street   @relation(fields: [streetId], references: [id], onDelete: Cascade)
+  stage     String
+  changedOn DateTime @default(now())
+  outcome   String?
+  reason    String?
+  source    String?
+
+  @@index([streetId, changedOn])
+}
+
+model JointDraft {
+  id          String   @id @default(cuid())
+  title       String
+  body        String
+  createdById String?
+  createdBy   Councillor? @relation("JointDraftCreator", fields: [createdById], references: [id], onDelete: SetNull)
+  status      String   @default("draft") // "draft" | "awaiting_approval" | "send_ready"
+  version     Int      @default(1)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  approvals   JointDraftApproval[]
+
+  @@index([status])
+}
+
+model JointDraftApproval {
+  id           String    @id @default(cuid())
+  draftId      String
+  draft        JointDraft @relation(fields: [draftId], references: [id], onDelete: Cascade)
+  councillorId String
+  councillor   Councillor @relation(fields: [councillorId], references: [id], onDelete: Cascade)
+  approvedAt   DateTime?
+
+  @@unique([draftId, councillorId])
+}
+
+model SocialPost {
+  id           String    @id @default(cuid())
+  title        String
+  platform     String    // "nextdoor" | "facebook" | "x"
+  stage        String    @default("smaoineamh") // "smaoineamh" | "le_fiosru" | "ag_fiosru" | "dreacht_reidh" | "ag_fanacht_ar_fhaomhadh" | "faofa" | "sceidealaithe" | "foilsithe"
+
+  ownerId      String?
+  owner        Councillor? @relation("SocialPostOwner", fields: [ownerId], references: [id], onDelete: SetNull)
+  ownerName    String    @default("")
+
+  approvedById String?
+  approvedBy   Councillor? @relation("SocialPostApprover", fields: [approvedById], references: [id], onDelete: SetNull)
+  approvedName String?
+  approvedAt   DateTime?
+
+  publishDate  DateTime?
+  eventDate    DateTime?
+  sourceUrl    String?
+  draftText    String
+  notes        String?
+
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  @@index([stage])
+  @@index([platform])
+}

@@ -64,7 +64,7 @@ export async function syncStreetThresholdToGitHub(streetId: string) {
     "- [ ] Seiceáil polasaí na Comhairle don tsráid seo",
     "- [ ] Cuir tús le hiarratas foirmiúil um chomharthaíocht dhátheangach",
     "",
-    `> *Tagairt inmheánach: \`${street.id}\` — Tá sonraí pearsanta na dtoghthóirí stóráilte go príobháideach sa bhunachar sonraí áitiúil amháin.*`,
+    `> *Tagairt inmheánach: \`${street.id}\` - Tá sonraí pearsanta na dtoghthóirí stóráilte go príobháideach sa bhunachar sonraí áitiúil amháin.*`,
   ]
     .filter(Boolean)
     .join("\n");

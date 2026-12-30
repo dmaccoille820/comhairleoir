@@ -7,7 +7,11 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
-    "db:studio": "prisma studio --url=file://./dev.db"
+    "db:studio": "prisma studio --url=file://./dev.db",
+    "db:generate": "prisma generate",
+    "db:push": "prisma db push",
+    "db:seed-layer1": "tsx prisma/seed-layer1.ts",
+    "db:translate-streets": "tsx prisma/translate-streets.ts"
   },
   "dependencies": {
     "@prisma/adapter-better-sqlite3": "^7.10.1",

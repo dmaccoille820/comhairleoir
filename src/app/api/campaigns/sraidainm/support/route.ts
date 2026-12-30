@@ -126,6 +126,8 @@ export async function POST(req: Request) {
           latitude: input.latitude!,
           longitude: input.longitude!,
           translationStatus: input.nameGa ? "AI_SUGGESTED" : "UNVERIFIED",
+          irishFormStatus: "candidate",
+          irishFormSource: input.nameGa ? "heuristic" : null,
         },
       });
 

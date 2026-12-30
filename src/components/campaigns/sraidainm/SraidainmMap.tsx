@@ -12,6 +12,9 @@ export interface PublicStreet {
   nameEn: string;
   nameGa: string | null;
   etymologyNote: string | null;
+  translationStatus: string | null;
+  irishFormStatus: string | null;
+  irishFormSource: string | null;
   deaWards: string;
   councilArea: string;
   postcodePrefix: string | null;
@@ -38,8 +41,8 @@ interface SraidainmMapProps {
 }
 
 // Default center: Belfast, Northern Ireland
-const DEFAULT_CENTER: [number, number] = [54.5973, -5.9301];
-const DEFAULT_ZOOM = 12;
+const DEFAULT_CENTER: [number, number] = [54.65, -6.18];
+const DEFAULT_ZOOM = 11;
 
 export default function SraidainmMap({
   streets,
@@ -111,12 +114,16 @@ export default function SraidainmMap({
         fillOpacity: 0.8,
       });
 
+      const candidate =
+        street.irishFormStatus === "candidate" ||
+        street.irishFormStatus === "AI_SUGGESTED" ||
+        !street.irishFormStatus;
       const title = street.nameGa
-        ? `${street.nameEn} / ${street.nameGa}`
+        ? `${street.nameEn} / ${street.nameGa}${candidate ? " (iarrthóir)" : ""}`
         : street.nameEn;
 
       marker.bindTooltip(
-        `<strong>${title}</strong><br/>${street.deaWards} — ${street.verifiedCount}/${target} tacaíocht`,
+        `<strong>${title}</strong><br/>${street.deaWards} - ${street.verifiedCount}/${target} tacaíocht`,
         { direction: "top" }
       );
 

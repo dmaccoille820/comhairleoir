@@ -13,7 +13,7 @@ const prisma = new PrismaClient({ adapter });
 async function main() {
     console.log('🔐 Testing restricted intake_user permissions on Neon...\n');
 
-    // TEST 1: Allowed — Read PostcodeLookup (e.g., BT36 4AA in Glengormley)
+    // TEST 1: Allowed - Read PostcodeLookup (e.g., BT36 4AA in Glengormley)
     try {
         const pc = await prisma.postcodeLookup.findUnique({
             where: { postcode: 'BT364AA' },
@@ -24,7 +24,7 @@ async function main() {
         console.error('❌ TEST 1 FAILED (Should be allowed):', err.message);
     }
 
-    // TEST 2: Allowed — Read Street list & Irish translations
+    // TEST 2: Allowed - Read Street list & Irish translations
     try {
         const street = await prisma.street.findFirst({
             where: { councilArea: 'Antrim and Newtownabbey' },
@@ -35,7 +35,7 @@ async function main() {
         console.error('❌ TEST 2 FAILED (Should be allowed):', err.message);
     }
 
-    // TEST 3: Blocked — Attempt to read full Constituent PII
+    // TEST 3: Blocked - Attempt to read full Constituent PII
     try {
         await prisma.constituent.findMany({ take: 1 });
         console.error('❌ TEST 3 SECURITY ALERT: intake_user WAS ABLE TO READ Constituent PII!');
@@ -47,7 +47,7 @@ async function main() {
         }
     }
 
-    // TEST 4: Blocked — Attempt to read confidential Councillor Casework
+    // TEST 4: Blocked - Attempt to read confidential Councillor Casework
     try {
         await prisma.casework.findMany({ take: 1 });
         console.error('❌ TEST 4 SECURITY ALERT: intake_user WAS ABLE TO READ Casework!');
@@ -59,7 +59,7 @@ async function main() {
         }
     }
 
-    // TEST 5: Blocked — Attempt to delete or overwrite Street records
+    // TEST 5: Blocked - Attempt to delete or overwrite Street records
     try {
         await prisma.street.deleteMany({});
         console.error('❌ TEST 5 SECURITY ALERT: intake_user WAS ABLE TO DELETE Streets!');

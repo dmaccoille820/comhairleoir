@@ -105,7 +105,7 @@ export default function SraidainmWorkspace() {
           Dul Chun Cinn na Sráideanna (Sonraí Comhiomlánaithe)
         </h3>
         <p className="mt-1 text-xs text-slate-500">
-          Ní thaispeántar ach líon iomlán na dtacaíochtaí anseo — tá sonraí pearsanta
+          Ní thaispeántar ach líon iomlán na dtacaíochtaí anseo - tá sonraí pearsanta
           cosanta sa bhunachar sonraí.
         </p>
 
@@ -144,6 +144,10 @@ export default function SraidainmWorkspace() {
                         {street.nameGa && (
                           <span className="block text-xs font-normal text-slate-500">
                             {street.nameGa}
+                            {(street.irishFormStatus === "candidate" ||
+                              !street.irishFormStatus) && (
+                              <span className="ml-1 text-amber-800">(iarrthóir - candidate)</span>
+                            )}
                           </span>
                         )}
                       </td>
